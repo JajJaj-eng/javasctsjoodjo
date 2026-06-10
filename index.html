@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LIFFセキリュティ送信ツール</title>
+    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background-color: #f4f4f4; color: #333; }
+        .container { max-width: 500px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: #06C755; margin-top: 0; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; }
+        input, textarea, button { width: 100%; padding: 12px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; }
+        .token-area { background-color: #fff3cd; padding: 15px; border-radius: 6px; border: 1px solid #ffeba8; margin-bottom: 20px; }
+        .btn-group { display: flex; gap: 10px; margin-top: 10px; }
+        button { color: white; border: none; font-weight: bold; cursor: pointer; flex: 1; }
+        .btn-direct { background-color: #06C755; }
+        .btn-picker { background-color: #17a2b8; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        #status { margin-top: 20px; padding: 12px; background: #e9fbe9; border-left: 5px solid #06C755; border-radius: 4px; font-weight: bold; }
+        .note { font-size: 12px; color: #666; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>LIFF 送信ツール (制限完全撤廃・PCブラウザ互換版)</h2>
+
+    <div class="token-area">
+        <label for="authToken" style="color: #856404;">🔑 利用トークンを入力してください</label>
+        <input type="password" id="authToken" placeholder="トークンを入力" oninput="validateToken()">
+        <div id="authMessage" class="note" style="color: #dc3545; font-weight: bold; margin-top: 5px;">トークンが一致しないためロックされています</div>
+    </div>
+
+    <div class="form-group">
+        <label for="message">送信するメッセージ</label>
+        <textarea id="message" rows="4" placeholder="メッセージを入力" disabled>テストメッセージ！</textarea>
+    </div>
+
+    <div class="form-group">
+        <label for="batchSize">送信する件数 (フキダシの数)</label>
+        <input type="number" id="batchSize" value="15" min="1" disabled>
+    </div>
+
+    <div class="btn-group">
+        <button id="sendDirectBtn" class="btn-direct" onclick="processSend('direct')" disabled>このトークに直接送信</button>
+        <button id="sendPickerBtn" class="btn-picker" onclick="processSend('picker')" disabled>友だちを選んで送信</button>
+    </div>
+
+    <div id="status">ステータス: LIFF初期化中...</div>
+</div>
+
+<script>
+    const LIFF_ID = '2010361083-79vEBwdx';
+    const CORRECT_TOKEN = '2010361083-79vEBwdx';
+
+    // LIFF初期化
+    liff.init({ liffId: LIFF_ID })
+        .then(() => {
+            document.getElementById('status').innerText = "ステータス: トークン認証を行ってください";
+            if (!liff.isLoggedIn()) {
+                liff.login();
+            }
+        })
+        .catch((err) => {
+            document.getElementById('status').innerText = "LIFF初期化失敗: " + err;
+        });
+
+    // トークン検証
+    function validateToken() {
+        const inputToken = document.getElementById('authToken').value;
+        const authMessage = document.getElementById('authMessage');
+        const messageInput = document.getElementById('message');
+        const batchSizeInput = document.getElementById('batchSize');
+        const sendDirectBtn = document.getElementById('sendDirectBtn');
+        const sendPickerBtn = document.getElementById('sendPickerBtn');
+
+        if (inputToken === CORRECT_TOKEN) {
+            authMessage.innerText = "⭕ トークンが一致しました。利用可能です。";
+            authMessage.style.color = "#28a745";
+            messageInput.disabled = false;
+            batchSizeInput.disabled = false;
+            sendDirectBtn.disabled = false;
+            sendPickerBtn.disabled = false;
+        } else {
+            authMessage.innerText = "❌ トークンが一致しないためロックされています";
+            authMessage.style.color = "#dc3545";
+            messageInput.disabled = true;
+            batchSizeInput.disabled = true;
+            sendDirectBtn.disabled = true;
+            sendPickerBtn.disabled = true;
+        }
+    }
+
+    // 送信メイン処理
+    async function processSend(mode) {
+        const inputToken = document.getElementById('authToken').value;
+        if (inputToken !== CORRECT_TOKEN) {
+            alert('不正なアクセスです。');
+            return;
+        }
+
+        const messageText = document.getElementById('message').value;
+        const batchSize = parseInt(document.getElementById('batchSize').value);
+        const statusDiv = document.getElementById('status');
+
+        if (!messageText) {
+            alert('メッセージを入力してください');
+            return;
+        }
+
+        // 入力された件数分配列にメッセージを構築
+        const messageArray = Array(batchSize).fill(null).map(() => ({
+            type: 'text',
+            text: messageText
+        }));
+
+        const isLineClient = liff.isInClient();
+
+        if (mode === 'direct') {
+            // 【パターン1: トークに直接送信】
+            if (isLineClient) {
+                // LINEアプリ内の場合は、直接送信APIを呼び出し
+                statusDiv.innerText = "トークへ直接送信中...";
+                try {
+                    await liff.sendMessages(messageArray);
+                    statusDiv.innerText = `送信成功！トークに ${batchSize} 件のフキダシを個別に送信しました。`;
+                } catch (error) {
+                    statusDiv.innerText = `送信エラー: ${error.message}`;
+                }
+            } else {
+                // PCブラウザ環境では直接送信APIエラーを回避するため、リダイレクト共有処理へフォールバック
+                statusDiv.innerText = "PCブラウザ環境を検出。送信画面へ移行します。";
+                const combinedText = Array(batchSize).fill(messageText).join('\n');
+                window.location.href = `https://line.me/R/msg/text/?${encodeURIComponent(combinedText)}`;
+            }
+
+        } else if (mode === 'picker') {
+            // 【パターン2: シェアターゲットピッカー】
+            statusDiv.innerText = "シェアターゲットピッカーを起動中...";
+            try {
+                const res = await liff.shareTargetPicker(messageArray);
+                if (res) {
+                    statusDiv.innerText = `シェア成功！選択された相手に ${batchSize} 件のフキダシを送信しました。`;
+                } else {
+                    statusDiv.innerText = "ステータス: 送信がキャンセルされました。";
+                }
+            } catch (error) {
+                // 環境要因による例外エラーをキャッチした場合は、通常のテキスト共有URLへ切り替えてエラーを回避
+                statusDiv.innerText = "ブラウザ制限を回避するため、代替送信画面に切り替えます。";
+                const combinedText = Array(batchSize).fill(messageText).join('\n');
+                window.location.href = `https://line.me/R/msg/text/?${encodeURIComponent(combinedText)}`;
+            }
+        }
+    }
+</script>
+
+</body>
+</html>
